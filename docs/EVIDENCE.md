@@ -31,6 +31,7 @@ Live health (chain reachable, escrow balance, operator gas, model on): `GET /api
 | Suite | Count | Run |
 |---|---:|---|
 | Smart contract (Hardhat) | 12 passing | `cd contracts && npm test` |
+| Attack suite (adversarial, on-chain) | 16 of 16 refused | `cd contracts && npm run attack` |
 | App (Vitest) | 23 passing | `cd app && pnpm test` |
 
 Typecheck, lint, and production build all pass (`pnpm typecheck`, `pnpm lint`, `pnpm build`).
