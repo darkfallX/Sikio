@@ -27,6 +27,22 @@ const config: HardhatUserConfig = {
       accounts: PRIVATE_KEY ? [PRIVATE_KEY] : [],
     },
   },
+  // Source verification on QDay Aevum's Blockscout explorer. No private key needed;
+  // verification only uploads source. Run: npm run verify:aevum
+  etherscan: {
+    apiKey: { aevum: "blockscout" },
+    customChains: [
+      {
+        network: "aevum",
+        chainId: 44005,
+        urls: {
+          apiURL: "https://explorer-test.qday.info/api",
+          browserURL: "https://explorer-test.qday.info",
+        },
+      },
+    ],
+  },
+  sourcify: { enabled: false },
 };
 
 export default config;
