@@ -12,7 +12,7 @@ fabricated (AGENTS.md section 4).
 | RPC | https://rpc-test.qday.info |
 | Explorer | https://explorer-test.qday.info |
 | tUSD8 ERC-20 (6 decimals) | `0x456569838f1d43009A91ebA4263147Afd7233483` |
-| ReviewEscrow (ours) | `0x36Cf1caB839bf01306E647C56B2e44e7d4a35E6b` |
+| ReviewEscrow (ours), **source verified** | [`0x36Cf1caB…5E6b` (#code)](https://explorer-test.qday.info/address/0x36Cf1caB839bf01306E647C56B2e44e7d4a35E6b#code) |
 | EntryPoint v0.7 | `0x0000000071727De22E5E9d8BAf0edAc6f37da032` |
 | Bundler (QDay) | https://bundler.qday.info |
 
@@ -30,8 +30,8 @@ Live health (chain reachable, escrow balance, operator gas, model on): `GET /api
 
 | Suite | Count | Run |
 |---|---:|---|
-| Smart contract (Hardhat) | 12 passing | `cd contracts && npm test` |
-| Attack suite (adversarial, on-chain) | 16 of 16 refused | `cd contracts && npm run attack` |
+| Smart contract (Hardhat, incl. attack suite) | 28 passing | `cd contracts && npm test` |
+| Attack suite (focused) | 16 of 16 refused | `cd contracts && npm run attack` |
 | App (Vitest) | 23 passing | `cd app && pnpm test` |
 
 Typecheck, lint, and production build all pass (`pnpm typecheck`, `pnpm lint`, `pnpm build`).
