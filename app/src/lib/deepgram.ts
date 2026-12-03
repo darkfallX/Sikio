@@ -1,4 +1,5 @@
 import fs from "fs";
+import path from "path";
 import net from "net";
 import { CaptionWord } from "./types";
 
@@ -23,6 +24,24 @@ export function deepgramConfigured(): boolean {
 
 export function deepgramEngineLabel(): string {
   return `Deepgram ${DEEPGRAM_MODEL} speech recognition (real word confidences)`;
+}
+
+/**
+ * African names, places, brands and slang that general ASR mishears. Passed to
+ * nova-3 as keyterm prompts so it transcribes "danfo" instead of "down for". A
+ * standard Deepgram feature, not fabrication: the audio still decides.
+ */
+let cachedKeyterms: string[] | null = null;
+export function sikioKeyterms(): string[] {
+  if (cachedKeyterms) return cachedKeyterms;
+  try {
+    const p = path.join(process.cwd(), "public", "clips", "lexicon.json");
+    const j = JSON.parse(fs.readFileSync(p, "utf8")) as { keyterms?: string[] };
+    cachedKeyterms = Array.isArray(j.keyterms) ? j.keyterms : [];
+  } catch {
+    cachedKeyterms = [];
+  }
+  return cachedKeyterms;
 }
 
 interface DeepgramWord {
@@ -71,9 +90,13 @@ export async function transcribeWithDeepgram(params: {
 }): Promise<{ durationSeconds: number; words: CaptionWord[] }> {
   const key = process.env.DEEPGRAM_API_KEY?.trim();
   if (!key) throw new Error("DEEPGRAM_API_KEY is not set");
+  const keyterms = sikioKeyterms()
+    .map((t) => `&keyterm=${encodeURIComponent(t)}`)
+    .join("");
   const url =
     `https://api.deepgram.com/v1/listen?model=${DEEPGRAM_MODEL}` +
-    `&language=${encodeURIComponent(params.language || "en")}&punctuate=true`;
+    `&language=${encodeURIComponent(params.language || "en")}&punctuate=true` +
+    keyterms;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45_000);
