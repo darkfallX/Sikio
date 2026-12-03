@@ -3,6 +3,8 @@
 > **A pay-per-task stablecoin settlement app on QDay Aevum. When an AI caption is unsure of a word, it pays a native speaker once in tUSD8 for the exact seconds they fix.**
 > (*Sikio* is Swahili for "ear".)
 
+[![CI](https://github.com/darkfallX/Sikio/actions/workflows/ci.yml/badge.svg)](https://github.com/darkfallX/Sikio/actions/workflows/ci.yml)
+
 Built for **Aevum Builder Challenge #1** (QDay / PQA Labs · DoraHacks) — **Decentralized Payments** track, on **QDay Aevum Testnet (Chain ID `44005`)** using **`tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`, 6 decimals)**.
 
 ---
