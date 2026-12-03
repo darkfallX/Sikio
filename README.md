@@ -115,7 +115,7 @@ docker run -p 3000:3000 sikio
 | Native Gas Token | `tQDAY` (18 decimals) |
 | Test Stablecoin (`tUSD8`) | `0x456569838f1d43009A91ebA4263147Afd7233483` (6 decimals) |
 | ERC-4337 EntryPoint v0.7 | `0x0000000071727De22E5E9d8BAf0edAc6f37da032` (verified deployed on chain 44005) |
-| **Sikio `ReviewEscrow` (Live)** | [`0x36Cf1caB839bf01306E647C56B2e44e7d4a35E6b`](https://explorer-test.qday.info/address/0x36Cf1caB839bf01306E647C56B2e44e7d4a35E6b) |
+| **Sikio `ReviewEscrow` (Live, source verified)** | [`0x36Cf1caB839bf01306E647C56B2e44e7d4a35E6b`](https://explorer-test.qday.info/address/0x36Cf1caB839bf01306E647C56B2e44e7d4a35E6b#code) |
 
 ### Verified End-to-End Testnet Transactions (Chain 44005)
 
