@@ -35,6 +35,24 @@ const MODEL = opt("model", "nova-3");
 const LANGUAGE = opt("language", "en");
 const FILE = opt("file", "");
 const REF = opt("ref", "");
+// A folder of <name>.wav + <name>.txt pairs, scored and aggregated into one headline.
+const DIR = opt("dir", "");
+// Second listener: also transcribe with OpenAI Whisper and flag words the two
+// engines disagree on even when Deepgram was confident (catches confident misses).
+const SECOND = opt("second", "off") !== "off";
+// Keyterm prompting (the African lexicon) is on by default, matching the app.
+// Run with --keyterm off to measure Deepgram with no lexicon help.
+const KEYTERM = opt("keyterm", "on") !== "off";
+function loadKeyterms() {
+  if (!KEYTERM) return [];
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(appDir, "public/clips/lexicon.json"), "utf8"));
+    return Array.isArray(j.keyterms) ? j.keyterms : [];
+  } catch {
+    return [];
+  }
+}
+const KEYTERMS = loadKeyterms();
 // The app plays 0.65 s either side of an unsure word (lib/captions.ts), so "heard"
 // uses the same padding. The near-certain line matches the app's neighbour rule.
 const PAD = 0.65;
@@ -114,7 +132,8 @@ function align(ref, hyp) {
 const MIME = { ".wav": "audio/wav", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".webm": "audio/webm", ".aac": "audio/aac", ".flac": "audio/flac", ".amr": "audio/amr" };
 let lastDuration = 0;
 async function transcribe(key, file) {
-  const url = `https://api.deepgram.com/v1/listen?model=${encodeURIComponent(MODEL)}&language=${encodeURIComponent(LANGUAGE)}&punctuate=true`;
+  const kt = KEYTERMS.map((t) => `&keyterm=${encodeURIComponent(t)}`).join("");
+  const url = `https://api.deepgram.com/v1/listen?model=${encodeURIComponent(MODEL)}&language=${encodeURIComponent(LANGUAGE)}&punctuate=true${kt}`;
   const res = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Token ${key}`, "Content-Type": MIME[path.extname(file).toLowerCase()] || "audio/wav" },
@@ -124,6 +143,48 @@ async function transcribe(key, file) {
   if (!res.ok) throw new Error(`Deepgram ${res.status}: ${json.err_msg || json.message || "request failed"}`);
   lastDuration = json.metadata?.duration || 0;
   return json.results?.channels?.[0]?.alternatives?.[0]?.words || [];
+}
+
+function readOpenAIKey() {
+  if (process.env.OPENAI_API_KEY) return process.env.OPENAI_API_KEY.trim();
+  try {
+    const env = fs.readFileSync(path.join(appDir, ".env.local"), "utf8");
+    const m = env.match(/^OPENAI_API_KEY=(.*)$/m);
+    return m ? m[1].trim().replace(/^["']|["']$/g, "") : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Second opinion from OpenAI Whisper, as word tokens, for the disagreement signal. */
+async function transcribeWhisper(file) {
+  const key = readOpenAIKey();
+  if (!key) return null;
+  const bytes = fs.readFileSync(file);
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type: MIME[path.extname(file).toLowerCase()] || "audio/wav" }), path.basename(file));
+  form.append("model", "whisper-1");
+  form.append("response_format", "verbose_json");
+  form.append("timestamp_granularities[]", "word");
+  const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}` },
+    body: form,
+  });
+  if (!res.ok) return null;
+  const j = await res.json().catch(() => ({}));
+  return Array.isArray(j.words) ? j.words : null;
+}
+
+/** Deepgram word indices a confident second engine disagrees with (confident misses). */
+function secondOpinionFlags(words, whisperWords) {
+  if (!whisperWords || !whisperWords.length) return new Set();
+  const dmap = align(words.map((w) => norm(w.word)), whisperWords.map((w) => norm(w.word || "")));
+  const flags = new Set();
+  dmap.forEach((m, idx) => {
+    if (!m.exact && words[idx] && words[idx].confidence >= THRESHOLD) flags.add(idx);
+  });
+  return flags;
 }
 
 /** Words the app sends to a human: below the threshold, plus a directly adjacent
@@ -193,6 +254,55 @@ words said ${ref.length} · errors ${errors.length} · sent by threshold alone $
   const outFile = path.join(appDir, "..", ".claude", "audio", path.basename(FILE).replace(/\.[^.]+$/, "") + ".proof.json");
   fs.writeFileSync(outFile, JSON.stringify(result, null, 2));
   console.log(`saved ${outFile}`);
+  process.exit(0);
+}
+
+if (DIR) {
+  const key = readKey();
+  if (!key) { console.error("DEEPGRAM_API_KEY is not set in app/.env.local"); process.exit(1); }
+  const dirAbs = path.isAbsolute(DIR) ? DIR : path.resolve(appDir, DIR);
+  const wavs = fs.readdirSync(dirAbs).filter((f) => f.endsWith(".wav")).sort();
+  const T = { dur: 0, said: 0, errors: 0, caught: 0, sent: 0, sentRight: 0, heard: 0 };
+  const clips = [];
+  for (const f of wavs) {
+    const base = f.replace(/\.wav$/, "");
+    const refPath = path.join(dirAbs, base + ".txt");
+    if (!fs.existsSync(refPath)) continue;
+    const words = await transcribe(key, path.join(dirAbs, f));
+    const dur = lastDuration || (words.length ? words[words.length - 1].end : 0);
+    const refRaw = fs.readFileSync(refPath, "utf8").split(/\s+/).filter((t) => norm(t));
+    const ref = refRaw.map(norm);
+    const map = align(ref, words.map((w) => norm(w.word)));
+    const second = SECOND ? secondOpinionFlags(words, await transcribeWhisper(path.join(dirAbs, f))) : new Set();
+    const sentBase = sentToHuman(words).sent;
+    const sent = second.size ? new Set([...sentBase, ...second]) : sentBase;
+    const wrongHyp = new Set();
+    map.forEach((m) => { if (!m.exact) m.hyp.forEach((j) => wrongHyp.add(j)); });
+    const hypOf = (i) => (i >= 0 && i < map.length ? map[i].hyp : []);
+    const errors = map.filter((m) => !m.exact);
+    const caught = map.filter((m, i) => !m.exact && (m.hyp.length ? m.hyp.some((j) => sent.has(j)) : [...hypOf(i - 1), ...hypOf(i + 1)].some((j) => sent.has(j)))).length;
+    const heard = mergeSeconds([...sent].map((j) => [words[j].start, words[j].end]));
+    const sentRight = [...sent].filter((j) => !wrongHyp.has(j)).length;
+    T.dur += dur; T.said += ref.length; T.errors += errors.length; T.caught += caught; T.sent += sent.size; T.sentRight += sentRight; T.heard += heard;
+    clips.push({ clip: base, dur: +dur.toFixed(1), said: ref.length, errors: errors.length, caught, heard: +heard.toFixed(1) });
+    console.log(`${base.padEnd(9)} said ${String(ref.length).padStart(3)}  errors ${String(errors.length).padStart(2)}  caught ${String(caught).padStart(2)}  heard ${heard.toFixed(1)}/${dur.toFixed(1)}s`);
+  }
+  const recall = T.errors ? T.caught / T.errors : null;
+  const coverage = T.dur ? T.heard / T.dur : null;
+  const precision = T.sent ? (T.sent - T.sentRight) / T.sent : null;
+  const passMark = {
+    recall: recall === null ? null : +recall.toFixed(2), recallPass: recall !== null && recall >= 0.8,
+    precision: precision === null ? null : +precision.toFixed(2), precisionPass: precision !== null && precision >= 0.6,
+    shareHeard: coverage === null ? null : +coverage.toFixed(2), coverageUnderHalf: coverage !== null && coverage <= 0.5,
+  };
+  console.log(`\n${clips.length} clips · ${T.dur.toFixed(0)}s · ${T.said} words · keyterm ${KEYTERM ? "on" : "off"}`);
+  console.log(`ASR word errors ${T.errors} · Sikio caught ${T.caught} (recall ${recall === null ? "-" : (recall * 100).toFixed(0)}%)`);
+  console.log(`reviewer heard ${T.heard.toFixed(0)}s of ${T.dur.toFixed(0)}s (${coverage === null ? "-" : (coverage * 100).toFixed(0)}% of audio) · sent ${T.sent} words, ${T.sentRight} already right (precision ${precision === null ? "-" : (precision * 100).toFixed(0)}%)`);
+  console.log("PASS MARK", JSON.stringify(passMark));
+  const out = path.join(appDir, "..", ".claude", "idea", "pidgin-benchmark.json");
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), model: MODEL, keyterm: KEYTERM, threshold: THRESHOLD, ...passMark, audioSeconds: +T.dur.toFixed(1), asrErrors: T.errors, errorsCaught: T.caught, wordsSentToHuman: T.sent, sentButRight: T.sentRight, secondsHeard: +T.heard.toFixed(1), clips }, null, 2));
+  console.log(`saved ${out}`);
   process.exit(0);
 }
 
