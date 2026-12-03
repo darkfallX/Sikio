@@ -6,6 +6,7 @@
   "scripts": {
     "compile": "hardhat compile",
     "test": "hardhat test",
+    "attack": "hardhat test test/Attack.test.ts",
     "deploy:aevum": "hardhat run scripts/deploy.ts --network aevum",
     "demo:aevum": "hardhat run scripts/demo-flow.ts --network aevum",
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost"
