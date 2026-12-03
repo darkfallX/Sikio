@@ -29,7 +29,7 @@ hearing is uneconomical on cards or SWIFT, but instant and exact-once on Aevum.
 | UX & presentation (15) | `/studio` -> `/ear` -> `/approve`, no wallet; "Candy outline" design | Free-host first load can be slow (~50s cold start) |
 | Technical quality + platform integration (15) | `ReviewEscrow.sol` on Aevum; x402 signed EIP-3009; Deepgram; 35 passing tests | Fewer tests than the top vault entries |
 | Real-world utility (15) | 45% Pidgin WER proof; routes only uncertain seconds to a human | At very high WER the reviewer must hear most of the audio |
-| Safety, trust & controls (15) | Budget cap, per-task ceiling, expiry, revoke, exact-once payout, <=12s excerpt clamp, enforced in `ReviewEscrow.sol` + contract tests | Testnet only; contract not externally audited |
+| Safety, trust & controls (15) | 16 of 16 attacks refused (`docs/ATTACK-TEST.md`): budget cap, per-task ceiling, expiry, revoke, exact-once payout, forged signatures, <=12s excerpt clamp | Testnet only; contract not externally audited |
 | Demo (10) | Live link + video (`<VIDEO_URL>`) | — |
 | Documentation (10) | This file, `docs/EVIDENCE.md`, `docs/BENCHMARK.md`, `README.md` | — |
 
