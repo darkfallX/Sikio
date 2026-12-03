@@ -1,61 +1,87 @@
-# Sikio review-savings: what is measured, and what is not
+# Sikio: measured ASR accuracy and review savings
 
-Sikio makes one economic claim: a producer pays a human to re-check only the seconds the
-machine is unsure about, instead of paying for a full listen-through. This doc is explicit
-about which numbers are computed from real data and which require a human timing trial we do
-not fabricate.
+Every number here was produced on real audio by `app/scripts/asr-proof.mjs` against Deepgram
+nova-3. Nothing is seeded. Misses are published next to wins. Reproduce any row with the
+commands shown. Clips themselves are not re-hosted in this repo (see Attribution).
 
-## 1. Coverage: real, automatic, per clip (the honest headline)
+## 1. The problem is real: ASR fails on African speech
 
-For every captioned clip, Studio shows how much of the audio a reviewer actually has to hear:
+On 15 Nigerian Pidgin clips (124s, 295 words) from an openly licensed dataset:
 
-```
-coverage        = mergedFlaggedSeconds / clipDurationSeconds
-audio skipped % = 1 - coverage
-```
-
-- `mergedFlaggedSeconds` sums the review excerpts after merging overlapping intervals
-  (`computeMergedDuration` in `app/src/lib/captions.ts`), so overlapping spans are never
-  double-counted.
-- This is derived live from the clip's own flagged spans. Nothing is seeded or assumed.
-- Studio states it plainly: "humans skipped X% of the audio" (or "humans heard all of the
-  audio" when nothing is flagged).
-
-This is a statement about **how much audio is sent for review**, not a claim about how fast a
-particular editor works. It is the number we stand behind without a trial.
-
-## 2. Cost per minute: real, from the session ledger
-
-Studio compares Sikio's actual settled + reserved tUSD8 for a clip against a baseline full
-human pass (`$3.50/min`, a common African-localisation agency rate):
+| Measure | Deepgram nova-3 |
+|---|---:|
+| Word error rate | **45%** (133 of 295 words) |
+| Errors Sikio flagged for a human | **62%** (83 of 133) |
+| Audio the reviewer had to hear | 71% (88s of 124s) |
+| Of words sent to a human, share actually wrong | 68% |
 
 ```
-costPerMinuteProjected = (x402 inference + human paid + human held) / clipMinutes
+node scripts/asr-proof.mjs --dir ../.claude/audio/pidgin-combined
 ```
 
-If `costPerMinuteProjected > $3.50`, Studio says so directly — "At this fee, Sikio costs more
-than a full human pass on this clip" — and never shows a green savings figure. We do not hide
-the cases where targeted review is not cheaper (short clips, or a high per-task fee).
+A 45% word error rate is the honest proof that general ASR cannot caption Pidgin on its own.
 
-## 3. Review-time A/B: only when you log a real run
+## 2. The sweet spot: a real 37s Pidgin field recording (33% WER)
 
-Comparing **editor time** on a full pass vs targeted review requires timing a real editor on
-the same clip. Sikio ships **no pre-measured results** for this. The Receipts page has a "Log
-run" tool where you enter the two times you actually measured; those rows are tagged
-"Logged by you" (`source: "user-logged"`) and the "Review time saved" figure is computed only
-from runs you have logged. With no logged runs it reads "No runs yet".
+On moderately hard spontaneous Pidgin, Sikio is at its most useful:
 
-### How to log an honest run
+| Measure | Value |
+|---|---:|
+| Word error rate | 33% |
+| Errors Sikio caught | **68%** |
+| Audio the reviewer heard | **49%** (under half) |
 
-1. Pick a clip and a native-speaker editor.
-2. Time a full listen-and-correct pass end to end.
-3. Reset, then time the same editor correcting only Sikio's flagged excerpts.
-4. Enter both times (and any errors each pass left) in Receipts → Log run.
-5. Report the result with the editor and clip named, including runs where Sikio did not win.
+```
+node scripts/asr-proof.mjs --file ../.claude/audio/<clip>.ogg --ref ../.claude/audio/<clip>.txt
+```
 
-## What this does and does not prove
+The honest headline: **on real Nigerian Pidgin, Sikio catches about two thirds of the AI's
+mistakes while a reviewer listens to only about half the audio** (a full human pass hears 100%).
+How much is skipped depends on how bad the audio is: at 33% WER the reviewer skips ~half; at
+45% WER so much is wrong that most of it must be heard.
 
-- **Proves (automatically):** what share of a clip's audio is routed to a human, and the real
-  tUSD8 cost of this session against a stated baseline.
-- **Does not prove (without a logged trial):** that a human finishes faster, or that caption
-  quality is as good as a full pass. Those need the A/B runs above, timed on real editors.
+## 3. What helped, and what did not (measured, including the misses)
+
+- **African keyterm lexicon** (`app/public/clips/lexicon.json`, passed to nova-3 as keyterm
+  prompts): fixes African **names, places and brands**. On the bundled studio clips it took
+  word errors from 5 to 0 (both prior confident misses gone). On real Pidgin it changed
+  almost nothing (133 vs 134 errors) because Pidgin errors are **grammar and function words**
+  ("I no dey", "wetin", "sabi"), which are not keyterms. A narrow, honest win. Kept because it
+  is free and improves the final captions.
+- **Second listener (Deepgram + OpenAI Whisper, flag confident disagreements):** measured, it
+  gave **no lift** on Pidgin (recall 62% to 62%). Two English-centric engines fail the same
+  way on Pidgin, so cross-checking catches nothing there. Reported as a null result; it is a
+  measurement in the harness (`--second`), not a shipped accuracy claim.
+
+## 4. Coverage and cost, computed live per clip (unchanged, honest)
+
+Studio shows, for every captioned clip:
+- `audio skipped % = 1 - mergedFlaggedSeconds / clipDuration` (merged non-overlapping spans,
+  `computeMergedDuration`). A statement about how much audio is routed to a human, not a claim
+  about editor speed.
+- Cost per minute = (x402 inference + human paid + held) / minutes, against a `$3.50/min`
+  full-human baseline. When Sikio costs more (short clips, high fee), Studio says so and never
+  shows a green savings figure.
+
+## 5. Review-time A/B: only from a run you logged
+
+Comparing editor time (full pass vs targeted) needs a real editor timed on the same clip.
+Sikio ships no pre-measured A/B. Log your own in Receipts; with none it reads "No runs yet".
+
+## What this proves, and what it does not
+
+- **Proves:** general ASR fails heavily on African speech (45% WER on Pidgin); Sikio routes
+  the uncertain parts to a human and catches most real errors (62% here, 68% on the 33%-WER
+  clip) while cutting how much audio is heard.
+- **Does not prove:** that Sikio beats a full human pass on quality, or that a human finishes
+  faster (needs a logged A/B); and the accuracy mechanisms above do not make ASR itself much
+  better on Pidgin. Sikio's value is the human-in-the-loop payment rail, not out-transcribing
+  one engine.
+
+## Attribution and reproducibility
+
+- Pidgin clips: **michaelodafe/pidgin-asr-combined** (Hugging Face), **CC-BY-4.0**, which
+  bundles asr-nigerian-pidgin-1.0 and community Pidgin speech. Fetched by
+  `app/scripts/fetch-benchmark-clips.py` into a gitignored folder; not re-hosted here.
+- Model: Deepgram nova-3. Second opinion: OpenAI whisper-1.
+- Harness: `app/scripts/asr-proof.mjs` (`--dir`, `--file/--ref`, `--keyterm on|off`, `--second on`).
