@@ -30,11 +30,21 @@ Live health (chain reachable, escrow balance, operator gas, model on): `GET /api
 
 | Suite | Count | Run |
 |---|---:|---|
-| Smart contract (Hardhat, incl. attack suite) | 28 passing | `cd contracts && npm test` |
+| Smart contract (Hardhat, incl. attack + post-quantum suites) | 40 passing | `cd contracts && npm test` |
 | Attack suite (focused) | 16 of 16 refused | `cd contracts && npm run attack` |
-| App (Vitest) | 23 passing | `cd app && pnpm test` |
+| App (Vitest, incl. 8 post-quantum) | 31 passing | `cd app && pnpm test` |
 
 Typecheck, lint, and production build all pass (`pnpm typecheck`, `pnpm lint`, `pnpm build`).
+
+## Post-quantum (docs/QUANTUM.md)
+
+| Claim | Evidence | Run |
+|---|---|---|
+| ML-DSA-65 payout attestation (FIPS 204, QDay's target scheme), off-chain verify + on-chain anchored hash | 8 app tests + judge script, all pass | `cd app && node scripts/pqc-verify.mjs` |
+| On-chain ML-DSA-44 verify of a valid `@noble/post-quantum` signature; tamper + wrong-message rejected; `ReviewEscrowPQ` payout gated on it | 4 contract tests pass; **measured verify gas 1,256,034** | `cd contracts && npx hardhat test test/MLDSAVerifier.test.ts` |
+| Ported ZKNOX verifier is faithful (NIST reference vector) | ZKNOX's own KAT verifies `true` through our compiled verifier | `cd contracts && npx hardhat run scripts/kat-verify.ts` |
+
+Honest limit: the tUSD8 transfer still settles over ECDSA (Aevum accounts are ECDSA until QDay's 2027 Q2 PQ testnet). Not yet done (founder step): a deployed verifier + `ReviewEscrowPQ` address on chain 44005 and one real gated-payout tx hash. Layer B above is proven in a local EVM, not yet on the public testnet.
 
 ## Measured accuracy (real audio, see docs/BENCHMARK.md)
 
