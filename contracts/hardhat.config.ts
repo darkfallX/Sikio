@@ -6,16 +6,43 @@ dotenv.config();
 
 const PRIVATE_KEY = process.env.DEPLOYER_PRIVATE_KEY;
 
+// The ported ZKNOX ML-DSA-65/44 verifier (contracts/pqverifier/*) needs solc
+// >= 0.8.25 and the IR pipeline. It is compiled separately so the base
+// ReviewEscrow keeps its exact 0.8.24 / optimizer-200 bytecode (already verified
+// on chain). runs=1_000_000 matches ZKNOX's packing note for representative gas.
+const PQ_FILES = [
+  "contracts/pqverifier/ZKNOX_dilithium.sol",
+  "contracts/pqverifier/ZKNOX_dilithium_core_packed.sol",
+  "contracts/pqverifier/ZKNOX_shake_fast.sol",
+  "contracts/pqverifier/ZKNOX_NTT_dilithium_mont.sol",
+  "contracts/pqverifier/ZKNOX_hint.sol",
+  "contracts/pqverifier/ZKNOX_dilithium_utils.sol",
+  "contracts/pqverifier/IVerifier.sol",
+  "contracts/pqverifier/SSTORE2.sol",
+  "contracts/pqverifier/utils/Bytecode.sol",
+];
+const PQ_SETTINGS = {
+  version: "0.8.30",
+  settings: {
+    optimizer: { enabled: true, runs: 1_000_000 },
+    viaIR: true,
+    evmVersion: "cancun" as const,
+  },
+};
+
 const config: HardhatUserConfig = {
   solidity: {
-    version: "0.8.24",
-    settings: {
-      optimizer: {
-        enabled: true,
-        runs: 200,
+    compilers: [
+      {
+        version: "0.8.24",
+        settings: {
+          optimizer: { enabled: true, runs: 200 },
+          evmVersion: "cancun",
+        },
       },
-      evmVersion: "cancun",
-    },
+      PQ_SETTINGS,
+    ],
+    overrides: Object.fromEntries(PQ_FILES.map((f) => [f, PQ_SETTINGS])),
   },
   networks: {
     hardhat: {
