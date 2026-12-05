@@ -8,11 +8,53 @@ import {
   SlowTestnetError,
 } from "@/lib/settlement";
 import { liveLimitNote, takeLiveSpend, visitorKey } from "@/lib/live-limit";
-import { shortHash } from "@/lib/aevum";
+import { shortHash, AEVUM_CONFIG } from "@/lib/aevum";
+import { parseUnits } from "viem";
+import {
+  pqKeyPairFromLabel,
+  signTaskAttestation,
+  PQ_SCHEME,
+  PQ_STANDARD,
+} from "@/lib/pqc";
 
 export const runtime = "nodejs";
 // Real on-chain settlement needs an unbounded, uncached request.
 export const dynamic = "force-dynamic";
+
+/**
+ * Real ML-DSA-65 attestation for the sandbox path (no live keys). The signature
+ * is genuine FIPS 204 crypto by a deterministic demo editor key; it is verified
+ * off-chain and never anchored. Labelled sandbox so it is never mistaken for a
+ * live, on-chain-anchored attestation.
+ */
+function sandboxAttestation(task: {
+  taskIdBytes32: `0x${string}`;
+  correctionHash?: `0x${string}`;
+  editorAddress: `0x${string}`;
+  feeTusd8: number;
+}) {
+  const kp = pqKeyPairFromLabel(`sikio-sandbox-editor:${task.taskIdBytes32}`);
+  const att = signTaskAttestation(kp.secretKey, kp.publicKey, {
+    chainId: AEVUM_CONFIG.chainId,
+    escrow: AEVUM_CONFIG.reviewEscrowAddress,
+    taskId: task.taskIdBytes32,
+    correctionHash: (task.correctionHash ?? (`0x${"0".repeat(64)}` as `0x${string}`)),
+    editor: task.editorAddress,
+    feeBaseUnits: parseUnits(task.feeTusd8.toFixed(6), 6),
+  });
+  return {
+    scheme: PQ_SCHEME,
+    standard: PQ_STANDARD,
+    publicKey: att.publicKey,
+    signature: att.signature,
+    attestationHash: att.attestationHash,
+    binding: att.binding,
+    signerAddress: task.editorAddress,
+    verifiedOffChain: true,
+    anchoredOnChain: false,
+    sandbox: true,
+  };
+}
 
 /**
  * Reports whether the server can settle on Aevum with no wallet, and from which
@@ -85,6 +127,7 @@ export async function POST(req: NextRequest) {
         task: res.task,
         state: res.state,
         availableBudgetTusd8: getAvailableBudget(res.state.batch),
+        settlement: { pqAttestation: sandboxAttestation(task) },
       });
     }
 
