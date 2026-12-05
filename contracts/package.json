@@ -8,11 +8,15 @@
     "test": "hardhat test",
     "attack": "hardhat test test/Attack.test.ts",
     "verify:aevum": "hardhat verify --network aevum 0x36Cf1caB839bf01306E647C56B2e44e7d4a35E6b 0x456569838f1d43009A91ebA4263147Afd7233483",
+    "verify:pq": "hardhat run scripts/verify-pq.ts --network aevum",
     "deploy:aevum": "hardhat run scripts/deploy.ts --network aevum",
+    "deploy:pq-live": "hardhat run scripts/deploy-pq-live.ts --network aevum",
     "demo:aevum": "hardhat run scripts/demo-flow.ts --network aevum",
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost"
   },
   "devDependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@noble/post-quantum": "^0.7.1",
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",
     "dotenv": "^16.4.5",
     "hardhat": "^2.22.15",
