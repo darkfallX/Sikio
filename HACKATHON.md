@@ -53,5 +53,21 @@ Needed for judging (12 to 14 Dec): top up the operator so each judging day has i
 ## Field (26 Nov 2026)
 About 138 public entries (117 counted 25 Nov plus 21 new repos on GitHub since). Base rate 3 paid places / 138 ≈ 2.2%. None of the new ones is in speech or captions; most are invoices, Confirmation of Payee and agent spending mandates, many using session keys, EIP-3009 or gasless flows that Sikio does not.
 
+## Post-quantum differentiation (5 Dec 2026)
+QDay's whole identity is post-quantum: PQA Labs calls Aevum "the settlement layer for the agentic future", on a path from ECDSA to hybrid ECDSA + ML-DSA-65 to native PQ accounts (their roadmap: PQ testnet 2027 Q2). So a payments agent on this chain that is pure ECDSA looks off-thesis. Correction to an earlier assumption: post-quantum is NOT empty here. At least three rivals already do PQC on chain 44005:
+- beaaan/aevumpay-qday: "Post-Quantum-Attested (ML-DSA-65), gasless EIP-3009 tUSD8 agentic treasury and milestone escrow" — architecturally close to Sikio, plus a PQ layer. On-chain role is a stored key hash + anchored attestation hash (not on-chain signature verification); vault deploy not confirmed.
+- alphonshhhomenicmtu/aevum-pqc-escrow: tUSD8 invoice escrow with on-chain Lamport-SHA256 verification, but hash-based (not ML-DSA), not yet deployed, with an ECDSA bypass path still live.
+- draarivpatel-ui/pqc-vault-bench: a PQC/quantum-migration workbench.
+So PQC is closer to table stakes than a blue ocean. Sikio's moat stays the human-in-the-loop micro-payment for African voices (no PQC rival has it); the PQ layer is added to be on-thesis and to out-depth the rivals, not to replace the moat.
+
+Sikio's post-quantum layer (this session):
+- Layer A (proven, live): every payout decision is signed with NIST ML-DSA-65 (FIPS 204) via @noble/post-quantum, verified off-chain, and the attestation hash anchored on chain by ReviewEscrowPQ.acceptTaskWithAttestation. 8 app unit tests + a judge script (app/scripts/pqc-verify.mjs) + /api/health postQuantum block. This matches QDay's exact target scheme (ML-DSA-65, level 3) — deeper than aevumpay's stored-hash attestation.
+- Layer B (headline, proven this session in a local EVM): ReviewEscrowPQ.acceptTaskPQGated releases funds only if an on-chain ML-DSA verifier accepts a post-quantum signature over the exact payout. A valid @noble/post-quantum ml_dsa44 signature verifies on chain (measured gas 1,256,034); a tampered and a wrong-message signature are both rejected; the gated payout pays the editor only on the valid signature. 4 passing tests in contracts/test/MLDSAVerifier.test.ts, gate logic in contracts/test/ReviewEscrowPQ.test.ts. Verifier ported from ZKNOX ETHDILITHIUM (MIT) — the only Solidity ML-DSA verifier that passes NIST KAT/ACVP. Port validated two ways: ZKNOX's own NIST reference vector verifies true through our compiled verifier (scripts/kat-verify.ts), and a fresh noble signature verifies too. None of the PQC rivals we found (beaaan stored-hash attestation, alphons Lamport-SHA256, draariv workbench) has a working on-chain ML-DSA verifier gating real payments.
+- Honest scheme split: layer A attestation is ML-DSA-65 (QDay's exact target, level 3); the on-chain verifier in layer B is ML-DSA-44 (level 2) — the parameter set ZKNOX's proven verifier targets. Both are NIST FIPS 204. We never claim on-chain level-3 verification.
+- Honest limit kept everywhere: the tUSD8 transfer still settles over ECDSA (Aevum accounts are ECDSA until 2027 Q2); we claim a post-quantum-signed, on-chain-verified decision, never a quantum-safe transfer.
+- Interop fix found and documented: ZKNOX's packed verifier needs the public key's t1 stored as NTT(t1·2^d), not the raw coefficients their JS keygen example emits (that example only deploys a key, never verifies). Our key-blob builder applies the correct transform, confirmed word-for-word against ZKNOX's KAT key.
+
+Still the biggest gap vs the strongest rival: a live public link + video (founder), and the deployed on-chain verifier + ReviewEscrowPQ address on 44005 with a real gated-payout tx (layer B is proven locally, not yet on the public testnet).
+
 ## Deadline
 11 Dec 2026, 08:00 UTC. User plans to submit earlier.
