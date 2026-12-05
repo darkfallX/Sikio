@@ -13,3 +13,4 @@ SIKIO-CONCEPT.md
 .env.local
 *.log
 .claude/
+.pqc-vendor/
