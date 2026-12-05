@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { formatUnits } from "viem";
-import { AEVUM_CONFIG, ERC20_ABI } from "@/lib/aevum";
+import { AEVUM_CONFIG, ERC20_ABI, PQ } from "@/lib/aevum";
 import {
   publicClient,
   isLiveSettlementConfigured,
@@ -48,6 +48,22 @@ export async function GET() {
     },
     liveSettlement: isLiveSettlementConfigured(),
     speechRecognition: deepgramConfigured() ? "deepgram nova-3" : "prepared transcript",
+    postQuantum: {
+      scheme: PQ.scheme,
+      standard: PQ.standard,
+      alias: PQ.alias,
+      publicKeyBytes: PQ.publicKeyBytes,
+      signatureBytes: PQ.signatureBytes,
+      // Every payout decision is signed with ML-DSA-65 and verified off-chain.
+      payoutAttestation: "ml-dsa-65",
+      // True once the live escrow is ReviewEscrowPQ (anchors the attestation hash on chain).
+      attestationAnchoredOnChain: AEVUM_CONFIG.reviewEscrowIsPQ,
+      // Address of the on-chain ML-DSA-65 verifier (gated payout path), when deployed.
+      onChainVerifier: AEVUM_CONFIG.pqVerifierAddress || null,
+      // Honest limit: the tUSD8 transfer still settles over classical ECDSA until
+      // QDay ships native post-quantum accounts (their roadmap: testnet 2027 Q2).
+      settlementRail: "ecdsa-today",
+    },
   };
 
   try {
