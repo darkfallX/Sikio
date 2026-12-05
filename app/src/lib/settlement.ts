@@ -17,6 +17,13 @@ import fs from "fs";
 import path from "path";
 import { aevumTestnet, AEVUM_CONFIG } from "./aevum";
 import { getDataDir, writeJsonAtomic } from "./storage";
+import {
+  pqKeyPairFromEcdsaKey,
+  signTaskAttestation,
+  verifyTaskAttestation,
+  PQ_SCHEME,
+  PQ_STANDARD,
+} from "./pqc";
 
 /**
  * Server-side live settlement for Sikio.
@@ -43,6 +50,9 @@ const ESCROW_ABI = parseAbi([
   "function offerTask(uint256 batchId, bytes32 taskId, address editor, uint256 fee, uint64 taskExpiry, bytes32 excerptHash)",
   "function submitCorrectionBySig(bytes32 taskId, bytes32 correctionHash, uint256 deadline, bytes signature)",
   "function acceptTask(bytes32 taskId)",
+  // ReviewEscrowPQ: accept + anchor the ML-DSA-65 attestation hash in one tx.
+  "function acceptTaskWithAttestation(bytes32 taskId, bytes32 pqAttestationHash)",
+  "function taskPqAttestation(bytes32) view returns (bytes32)",
 ]);
 
 const ERC20_ABI = parseAbi([
@@ -134,6 +144,24 @@ export interface SettlementResult {
   feeTusd8: number;
   editorBalanceTusd8: number;
   explorerTxUrl: string;
+  pqAttestation?: SettlementPqAttestation;
+}
+
+/**
+ * The editor's NIST ML-DSA-65 attestation over this exact payout. Always verified
+ * off-chain before it is attached; `anchoredOnChain` is true only when the live
+ * escrow is ReviewEscrowPQ and the attestation hash was written on chain.
+ */
+export interface SettlementPqAttestation {
+  scheme: typeof PQ_SCHEME;
+  standard: typeof PQ_STANDARD;
+  publicKey: Hex;
+  signature: Hex;
+  attestationHash: Hex;
+  binding: Hex;
+  signerAddress: Address;
+  verifiedOffChain: boolean;
+  anchoredOnChain: boolean;
 }
 
 export interface SettlementTaskInput {
@@ -717,19 +745,60 @@ async function settleOnce(input: SettlementTaskInput): Promise<SettlementResult>
     }
   }
 
+  // Build the editor's post-quantum attestation over THIS exact payout
+  // (ML-DSA-65, FIPS 204) and verify it off-chain before settling. The editor's
+  // PQ identity is derived from their ECDSA key, so there is no new secret.
+  const editorPq = pqKeyPairFromEcdsaKey(editorKey);
+  const bindingInput = {
+    chainId: AEVUM_CONFIG.chainId,
+    escrow,
+    taskId: input.taskIdBytes32,
+    correctionHash: input.correctionHash,
+    editor,
+    feeBaseUnits: feeUnits,
+  };
+  const att = signTaskAttestation(editorPq.secretKey, editorPq.publicKey, bindingInput);
+  if (!verifyTaskAttestation(att.publicKey, att.signature, bindingInput)) {
+    throw new Error("Internal: ML-DSA-65 attestation failed self-verification.");
+  }
+  const usePQ = AEVUM_CONFIG.reviewEscrowIsPQ;
+
   // 3. Approver accepts -> pays the editor EXACTLY ONCE. This is the headline tx.
-  const acceptHash = await wallet.writeContract({
-    address: escrow,
-    abi: ESCROW_ABI,
-    functionName: "acceptTask",
-    args: [input.taskIdBytes32],
-  });
+  //    On the post-quantum escrow it also anchors the attestation hash on chain.
+  let acceptHash: Hex;
+  if (usePQ) {
+    acceptHash = await wallet.writeContract({
+      address: escrow,
+      abi: ESCROW_ABI,
+      functionName: "acceptTaskWithAttestation",
+      args: [input.taskIdBytes32, att.attestationHash],
+    });
+  } else {
+    acceptHash = await wallet.writeContract({
+      address: escrow,
+      abi: ESCROW_ABI,
+      functionName: "acceptTask",
+      args: [input.taskIdBytes32],
+    });
+  }
   const acceptReceipt = await publicClient.waitForTransactionReceipt({
     hash: acceptHash,
   });
   if (acceptReceipt.status !== "success") {
     throw new Error("acceptTask reverted on Aevum Testnet.");
   }
+
+  const pqAttestation: SettlementPqAttestation = {
+    scheme: PQ_SCHEME,
+    standard: PQ_STANDARD,
+    publicKey: att.publicKey,
+    signature: att.signature,
+    attestationHash: att.attestationHash,
+    binding: att.binding,
+    signerAddress: editor,
+    verifiedOffChain: true,
+    anchoredOnChain: usePQ,
+  };
 
   const editorBalance = (await publicClient.readContract({
     address: AEVUM_CONFIG.tusd8Address,
@@ -751,5 +820,6 @@ async function settleOnce(input: SettlementTaskInput): Promise<SettlementResult>
     feeTusd8: input.feeTusd8,
     editorBalanceTusd8: Number(formatUnits(editorBalance, TUSD8_DECIMALS)),
     explorerTxUrl: `${AEVUM_CONFIG.explorerUrl}/tx/${acceptHash}`,
+    pqAttestation,
   };
 }
