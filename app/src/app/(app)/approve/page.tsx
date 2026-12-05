@@ -11,9 +11,9 @@ import Link from "next/link";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { ArrowUpRight, Ear, Loader2, RotateCw } from "lucide-react";
 import { BatchBudget, ReviewTask } from "@/lib/types";
-import { shortAddr } from "@/lib/aevum";
+import { shortAddr, shortHash } from "@/lib/aevum";
 import { useWallet } from "@/components/WalletContext";
-import { Button, ButtonLink, ModeTag } from "@/components/ui";
+import { Button, ButtonLink, ModeTag, Tag } from "@/components/ui";
 import { SPRING } from "@/components/motion-kit";
 import { IllustrationEar, IllustrationPay } from "@/components/art";
 import { Banner } from "@/components/approve/Banner";
@@ -52,6 +52,7 @@ export default function ApprovePage() {
     text: string;
     paid: boolean;
     txUrl?: string;
+    pq?: { scheme: string; hashShort: string; anchored: boolean };
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [celebrateId, setCelebrateId] = useState<string | null>(null);
@@ -177,7 +178,10 @@ export default function ApprovePage() {
       let json: {
         error?: string;
         mode?: "aevum-live" | "sandbox";
-        settlement?: { explorerTxUrl?: string };
+        settlement?: {
+          explorerTxUrl?: string;
+          pqAttestation?: { scheme: string; attestationHash: string; anchoredOnChain: boolean };
+        };
         note?: string;
       };
 
@@ -233,9 +237,18 @@ export default function ApprovePage() {
       if (action === "accept") setCelebrateId(task.id);
       const fee = task.feeTusd8.toFixed(2);
       const live = json.mode === "aevum-live";
+      const att = json.settlement?.pqAttestation;
       setBanner({
         paid: action === "accept",
         txUrl: json.settlement?.explorerTxUrl,
+        pq:
+          action === "accept" && att
+            ? {
+                scheme: att.scheme,
+                hashShort: shortHash(att.attestationHash),
+                anchored: att.anchoredOnChain,
+              }
+            : undefined,
         text:
           action === "accept"
             ? `Paid ${task.editorName} ${fee} tUSD8 once${live ? " on Aevum" : ""}. "${task.submittedText || task.aiGuess}" is now in the captions.${!live && json.note ? ` ${json.note}` : ""}`
@@ -426,6 +439,12 @@ export default function ApprovePage() {
                     >
                       Replay fixed captions <ArrowUpRight className="w-4 h-4" />
                     </Link>
+                    {banner.pq && (
+                      <Tag tone="mint" className="font-mono">
+                        post-quantum attested · {banner.pq.scheme} · {banner.pq.hashShort} ·{" "}
+                        {banner.pq.anchored ? "anchored on chain" : "verified off chain"}
+                      </Tag>
+                    )}
                   </span>
                 )
               }
